@@ -1,36 +1,44 @@
 name: Backend CI
-
 on:
   push:
     branches: [main, sprint-2]
   pull_request:
     branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   backend-test:
     name: Backend syntax and tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: supportdesk_ci
+          POSTGRES_DB: supportdesk_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U supportdesk_ci -d supportdesk_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://supportdesk_ci@localhost:5432/supportdesk_test
     defaults:
       run:
         working-directory: backend
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install dependencies (bootstrap without committed lockfile)
+      - name: Install dependencies (lockfile pending)
         run: npm install --no-audit --no-fund
-      - name: Check JavaScript syntax
-        run: |
-          node --check src/app.js
-          node --check src/server.js
-          node --check test/health.test.js
-      - name: Run automated tests
+      - name: Check syntax
+        run: find src test -name '*.js' -exec node --check {} \;
+      - name: Run health and PostgreSQL tests
         run: npm test
