@@ -1,0 +1,43 @@
+name: Prepare backend lockfile
+
+on:
+  push:
+    branches: [sprint-2]
+    paths:
+      - '.github/workflows/prepare-lockfile.yml'
+      - 'backend/package.json'
+
+permissions:
+  contents: read
+
+jobs:
+  prepare-lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Record tool versions
+        run: |
+          node --version
+          npm --version
+      - name: Generate lockfile using npm
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify clean installation from lockfile
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check health test
+        run: node --test test/health.test.js
+      - name: Upload generated lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-lockfile-${{ github.sha }}
+          path: backend/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
