@@ -4,8 +4,9 @@ import { createAuthRouter, requireAuthentication } from './auth-router.js';
 import { createAssignmentRouter } from './assignment-router.js';
 import { createCommentRouter } from './comment-router.js';
 import { createStatusRouter } from './status-router.js';
+import { createDeletionRouter } from './deletion-router.js';
 
-export function createService({ ticketsForUser, assignmentForUser, commentsForUser, statusForUser, auth, checkReady, timeoutMs = 3000 } = {}) {
+export function createService({ ticketsForUser, assignmentForUser, commentsForUser, statusForUser, deletionForUser, auth, checkReady, timeoutMs = 3000 } = {}) {
   const service = express();
   service.disable('x-powered-by');
   service.get('/ready', async (_req, res) => {
@@ -28,6 +29,7 @@ export function createService({ ticketsForUser, assignmentForUser, commentsForUs
   if (assignmentForUser) service.use('/tickets', createAssignmentRouter(assignmentForUser));
   if (commentsForUser) service.use('/tickets', createCommentRouter(commentsForUser));
   if (statusForUser) service.use('/tickets', createStatusRouter(statusForUser));
+  if (deletionForUser) service.use('/tickets', createDeletionRouter(deletionForUser));
   service.use((req, res, next) => {
     const tickets = res.locals.user && ticketsForUser ? ticketsForUser(res.locals.user) : undefined;
     return createApp({ tickets })(req, res, next);
