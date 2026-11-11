@@ -17,10 +17,10 @@ export function createStatusRepository(pool, user) {
       const { rows } = await pool.query(
         `WITH actor AS (SELECT id FROM users WHERE id = $3::integer AND role = 'technician' AND active = TRUE),
          updated AS (
-           UPDATE tickets SET status = $2::varchar(10),
-             closed_by_id = CASE WHEN $2::varchar(10) = 'closed' THEN $3::integer ELSE NULL END,
-             closed_at = CASE WHEN $2::varchar(10) = 'closed' THEN CURRENT_TIMESTAMP ELSE NULL END
-           WHERE id = $1::integer AND status = $4::varchar(10) AND EXISTS (SELECT 1 FROM actor)
+           UPDATE tickets SET status = $2::text,
+             closed_by_id = CASE WHEN $2::text = 'closed' THEN $3::integer ELSE NULL END,
+             closed_at = CASE WHEN $2::text = 'closed' THEN CURRENT_TIMESTAMP ELSE NULL END
+           WHERE id = $1::integer AND status = $4::text AND EXISTS (SELECT 1 FROM actor)
            RETURNING ${fields}
          )
          SELECT (SELECT row_to_json(updated) FROM updated) AS ticket,
