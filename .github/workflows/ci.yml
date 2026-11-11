@@ -36,8 +36,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install dependencies (lockfile pending)
-        run: npm install --no-audit --no-fund
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
       - name: Check syntax
         run: find src test -name '*.js' -exec node --check {} \;
       - name: Run health and PostgreSQL tests
