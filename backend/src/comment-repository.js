@@ -23,7 +23,8 @@ export function createCommentRepository(pool, user) {
          SELECT EXISTS (SELECT 1 FROM visible) AS visible,
            COALESCE((SELECT json_agg(page ORDER BY page.id) FROM page), '[]'::json) AS comments`, [ticketId, technician, userId, limit, offset]
       );
-      return rows[0];
+      const result = rows[0];
+      return { ...result, comments: result.comments.map(comment => ({ ...comment, createdAt: new Date(comment.createdAt).toISOString() })) };
     }
   };
 }
