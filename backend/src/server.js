@@ -1,11 +1,11 @@
 import pg from 'pg';
-import { createApp } from './app.js';
+import { createService } from './readiness.js';
 import { createTicketRepository } from './ticket-repository.js';
 import { readConfig } from './config.js';
 
 async function start() {
   const config = readConfig();
-  const pool = new pg.Pool({ connectionString: config.connectionString, connectionTimeoutMillis: 5000 });
+  const pool = new pg.Pool({ connectionString: config.connectionString, connectionTimeoutMillis: 5000, statement_timeout: 2500, query_timeout: 3000 });
   pool.on('error', (err) => console.error('Database pool error', { code: err.code }));
   try { await pool.query('SELECT 1'); } catch (err) {
     await pool.end();
@@ -13,7 +13,11 @@ async function start() {
     process.exitCode = 1;
     return;
   }
-  const server = createApp({ tickets: createTicketRepository(pool) }).listen(config.port, () => console.log(`SupportDesk API listening on port ${config.port}`));
+  const app = createService({
+    tickets: createTicketRepository(pool),
+    checkReady: () => pool.query('SELECT id FROM tickets LIMIT 0')
+  });
+  const server = app.listen(config.port, () => console.log(`SupportDesk API listening on port ${config.port}`));
   server.on('error', async (err) => {
     console.error('HTTP server failed. Check PORT and whether another server is running.', { code: err.code });
     await pool.end();
