@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { createService } from './readiness.js';
 import { createScopedTicketRepository } from './scoped-ticket-repository.js';
+import { createAssignmentRepository } from './assignment-repository.js';
 import { createAuthRepository } from './auth-repository.js';
 import { createAuthService } from './auth-service.js';
 import { readConfig } from './config.js';
@@ -9,17 +10,19 @@ async function start() {
   const config = readConfig();
   const pool = new pg.Pool({ connectionString: config.connectionString, connectionTimeoutMillis: 5000, statement_timeout: 2500, query_timeout: 3000 });
   pool.on('error', (err) => console.error('Database pool error', { code: err.code }));
-  const probe = () => pool.query(`SELECT t.creator_id, u.role, u.password_hash, u.active, s.token_hash, s.expires_at, s.revoked_at
+  const probe = () => pool.query(`SELECT t.creator_id, t.assigned_to_id, t.assigned_by_id, t.assigned_at,
+    u.role, u.password_hash, u.active, s.token_hash, s.expires_at, s.revoked_at
     FROM tickets t LEFT JOIN users u ON FALSE LEFT JOIN user_sessions s ON FALSE LIMIT 0`);
   try { await probe(); } catch (err) {
     await pool.end();
-    console.error('Database unavailable or schema incomplete. Check connection and migrations 001, 002 and 003.', { code: err.code });
+    console.error('Database unavailable or schema incomplete. Check connection and migrations 001 through 004.', { code: err.code });
     process.exitCode = 1;
     return;
   }
   const app = createService({
     auth: createAuthService(createAuthRepository(pool)),
     ticketsForUser: user => createScopedTicketRepository(pool, user),
+    assignmentForUser: user => createAssignmentRepository(pool, user),
     checkReady: probe
   });
   const server = app.listen(config.port, '127.0.0.1', () => console.log(`SupportDesk API listening on 127.0.0.1:${config.port}`));
