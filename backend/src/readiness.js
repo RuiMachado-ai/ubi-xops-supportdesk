@@ -2,8 +2,9 @@ import express from 'express';
 import { createApp } from './app.js';
 import { createAuthRouter, requireAuthentication } from './auth-router.js';
 import { createAssignmentRouter } from './assignment-router.js';
+import { createCommentRouter } from './comment-router.js';
 
-export function createService({ ticketsForUser, assignmentForUser, auth, checkReady, timeoutMs = 3000 } = {}) {
+export function createService({ ticketsForUser, assignmentForUser, commentsForUser, auth, checkReady, timeoutMs = 3000 } = {}) {
   const service = express();
   service.disable('x-powered-by');
   service.get('/ready', async (_req, res) => {
@@ -24,6 +25,7 @@ export function createService({ ticketsForUser, assignmentForUser, auth, checkRe
   service.use('/auth', auth ? createAuthRouter(auth) : unavailable);
   service.use('/tickets', auth ? requireAuthentication(auth) : unavailable);
   if (assignmentForUser) service.use('/tickets', createAssignmentRouter(assignmentForUser));
+  if (commentsForUser) service.use('/tickets', createCommentRouter(commentsForUser));
   service.use((req, res, next) => {
     const tickets = res.locals.user && ticketsForUser ? ticketsForUser(res.locals.user) : undefined;
     return createApp({ tickets })(req, res, next);
