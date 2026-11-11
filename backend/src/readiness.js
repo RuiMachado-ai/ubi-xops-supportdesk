@@ -1,7 +1,8 @@
 import express from 'express';
 import { createApp } from './app.js';
+import { createAuthRouter, requireAuthentication } from './auth-router.js';
 
-export function createService({ tickets, checkReady, timeoutMs = 3000 } = {}) {
+export function createService({ ticketsForUser, auth, checkReady, timeoutMs = 3000 } = {}) {
   const service = express();
   service.disable('x-powered-by');
   service.get('/ready', async (_req, res) => {
@@ -18,6 +19,13 @@ export function createService({ tickets, checkReady, timeoutMs = 3000 } = {}) {
       res.status(503).json({ status: 'not_ready', service: 'supportdesk-api' });
     } finally { clearTimeout(timer); }
   });
-  service.use(createApp({ tickets }));
+  const unavailable = (_req, res) => res.set('Cache-Control', 'no-store').status(503).json({ error: 'Authentication unavailable' });
+  service.use('/auth', auth ? createAuthRouter(auth) : unavailable);
+  service.use('/tickets', auth ? requireAuthentication(auth) : unavailable);
+  service.use((req, res, next) => {
+    const tickets = res.locals.user && ticketsForUser ? ticketsForUser(res.locals.user) : undefined;
+    return createApp({ tickets })(req, res, next);
+  });
+  service.use((_err, _req, res, _next) => res.status(500).json({ error: 'Internal server error' }));
   return service;
 }

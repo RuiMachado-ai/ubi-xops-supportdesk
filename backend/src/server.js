@@ -1,23 +1,28 @@
 import pg from 'pg';
 import { createService } from './readiness.js';
-import { createTicketRepository } from './ticket-repository.js';
+import { createScopedTicketRepository } from './scoped-ticket-repository.js';
+import { createAuthRepository } from './auth-repository.js';
+import { createAuthService } from './auth-service.js';
 import { readConfig } from './config.js';
 
 async function start() {
   const config = readConfig();
   const pool = new pg.Pool({ connectionString: config.connectionString, connectionTimeoutMillis: 5000, statement_timeout: 2500, query_timeout: 3000 });
   pool.on('error', (err) => console.error('Database pool error', { code: err.code }));
-  try { await pool.query('SELECT 1'); } catch (err) {
+  const probe = () => pool.query(`SELECT t.creator_id, u.role, u.password_hash, u.active, s.token_hash, s.expires_at, s.revoked_at
+    FROM tickets t LEFT JOIN users u ON FALSE LEFT JOIN user_sessions s ON FALSE LIMIT 0`);
+  try { await probe(); } catch (err) {
     await pool.end();
-    console.error('Database connection failed. Check DATABASE_URL, credentials and PostgreSQL availability.', { code: err.code });
+    console.error('Database unavailable or schema incomplete. Check connection and migrations 001, 002 and 003.', { code: err.code });
     process.exitCode = 1;
     return;
   }
   const app = createService({
-    tickets: createTicketRepository(pool),
-    checkReady: () => pool.query('SELECT id FROM tickets LIMIT 0')
+    auth: createAuthService(createAuthRepository(pool)),
+    ticketsForUser: user => createScopedTicketRepository(pool, user),
+    checkReady: probe
   });
-  const server = app.listen(config.port, () => console.log(`SupportDesk API listening on port ${config.port}`));
+  const server = app.listen(config.port, '127.0.0.1', () => console.log(`SupportDesk API listening on 127.0.0.1:${config.port}`));
   server.on('error', async (err) => {
     console.error('HTTP server failed. Check PORT and whether another server is running.', { code: err.code });
     await pool.end();
@@ -34,6 +39,6 @@ async function start() {
   });
 }
 start().catch(() => {
-  console.error('Startup failed. Check DATABASE_URL (PostgreSQL host and database) and PORT (1-65535). Credentials are not logged.');
+  console.error('Startup failed. Check DATABASE_URL and PORT. Credentials are not logged.');
   process.exitCode = 1;
 });
