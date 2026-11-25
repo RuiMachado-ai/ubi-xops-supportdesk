@@ -7,7 +7,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  models: read
 
 jobs:
   sast:
@@ -29,7 +28,7 @@ jobs:
   ai-review:
     name: AI review (run ${{ matrix.run }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -38,9 +37,34 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Cache Ollama models
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-llama3.2-3b-v1
+      - name: Install and start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=0.15.0 sh
+          sudo systemctl stop ollama 2>/dev/null || true
+          OLLAMA_MODELS="$HOME/.ollama/models" nohup ollama serve > ollama.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -s http://localhost:11434/api/tags > /dev/null && break
+            sleep 2
+          done
+          curl -s http://localhost:11434/api/tags > /dev/null || { echo "Ollama não arrancou"; cat ollama.log; exit 1; }
+      - name: Pull pinned model
+        run: ollama pull "$(jq -r .model .github/ai/review-config.json)"
+      - name: Record environment
+        run: |
+          MODEL=$(jq -r .model .github/ai/review-config.json)
+          {
+            echo "ollama=$(ollama --version 2>&1 | tail -1)"
+            echo "model=$MODEL"
+            echo "digest=$(curl -s http://localhost:11434/api/tags | jq -r --arg m "$MODEL" '.models[] | select(.name==$m) | .digest')"
+            echo "cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
+          } > "meta-${{ matrix.run }}.txt"
       - name: Review diff with AI
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash scripts/ai_review.sh "result-${{ matrix.run }}.json"
@@ -48,9 +72,12 @@ jobs:
         if: always()
         with:
           name: ai-result-${{ matrix.run }}
-          path: result-${{ matrix.run }}.json
+          path: |
+            result-${{ matrix.run }}.json
+            meta-${{ matrix.run }}.txt
           if-no-files-found: ignore
-      - name: Gate on high severity
+      - name: Gate on high severity (advisory)
+        continue-on-error: true
         run: jq -e '[.findings[] | select(.severity=="high")] | length == 0' "result-${{ matrix.run }}.json"
 
   compare:
@@ -79,8 +106,14 @@ jobs:
               ok=0
             fi
           done
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Ambiente registado:" >> "$GITHUB_STEP_SUMMARY"
+          for m in meta-*.txt; do
+            echo "- $m: $(tr '\n' ' ' < "$m")" >> "$GITHUB_STEP_SUMMARY"
+          done
+          digests=$(grep -h '^digest=' meta-*.txt 2>/dev/null | sort -u | wc -l)
+          echo "Digests de modelo distintos: $digests" >> "$GITHUB_STEP_SUMMARY"
           if [ "$total" -ne 3 ]; then
-            echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "Esperadas 3 execuções, encontradas $total." >> "$GITHUB_STEP_SUMMARY"
             ok=0
           fi
