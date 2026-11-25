@@ -1,0 +1,6 @@
+{
+  "model": "openai/gpt-4.1",
+  "temperature": 0,
+  "seed": 42,
+  "max_diff_chars": 60000
+}

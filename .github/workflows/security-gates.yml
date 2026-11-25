@@ -1,0 +1,76 @@
+name: Security gates
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [sprint-2]
+  workflow_dispatch:
+permissions:
+  contents: read
+  models: read
+
+jobs:
+  sast:
+    name: Semgrep SAST
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: semgrep/semgrep:1.183.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep scan
+        run: semgrep scan --config p/default --metrics=off --error --sarif --output semgrep.sarif backend/src
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+
+  ai-review:
+    name: AI review (run ${{ matrix.run }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ${{ fromJSON(github.event_name == 'pull_request' && '[1]' || '[1,2,3]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Review diff with AI
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash scripts/ai_review.sh "result-${{ matrix.run }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-result-${{ matrix.run }}
+          path: result-${{ matrix.run }}.json
+      - name: Gate on high severity
+        run: jq -e '[.findings[] | select(.severity=="high")] | length == 0' "result-${{ matrix.run }}.json"
+
+  compare:
+    name: Reproducibility report
+    if: github.event_name != 'pull_request' && always()
+    needs: ai-review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ai-result-*
+          merge-multiple: true
+      - name: Compare runs
+        run: |
+          echo "| Run | Achados | Hash normalizado |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for f in result-*.json; do
+            h=$(jq -S -c '[.findings[]|{file,rule,severity}]|sort_by(.file,.rule,.severity)' "$f" | sha256sum | cut -c1-12)
+            n=$(jq '.findings|length' "$f")
+            echo "| $f | $n | $h |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          uniq=$(for f in result-*.json; do jq -S -c '[.findings[]|{file,rule,severity}]|sort_by(.file,.rule,.severity)' "$f"; done | sort -u | wc -l)
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Resultados distintos: $uniq (1 = reproduzível)" >> "$GITHUB_STEP_SUMMARY"
