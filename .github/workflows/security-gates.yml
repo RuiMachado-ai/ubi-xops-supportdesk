@@ -44,7 +44,8 @@ jobs:
           key: ollama-llama3.2-3b-v1
       - name: Install and start Ollama
         run: |
-          curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=0.15.0 sh
+          V=$(jq -r .ollama_version .github/ai/review-config.json)
+          curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION="$V" sh
           sudo systemctl stop ollama 2>/dev/null || true
           OLLAMA_MODELS="$HOME/.ollama/models" nohup ollama serve > ollama.log 2>&1 &
           for i in $(seq 1 30); do
@@ -54,15 +55,21 @@ jobs:
           curl -s http://localhost:11434/api/tags > /dev/null || { echo "Ollama não arrancou"; cat ollama.log; exit 1; }
       - name: Pull pinned model
         run: ollama pull "$(jq -r .model .github/ai/review-config.json)"
-      - name: Record environment
+      - name: Record environment and verify model digest
         run: |
           MODEL=$(jq -r .model .github/ai/review-config.json)
+          EXPECTED=$(jq -r .model_digest .github/ai/review-config.json)
+          ACTUAL=$(curl -s http://localhost:11434/api/tags | jq -r --arg m "$MODEL" '.models[] | select(.name==$m) | .digest')
           {
             echo "ollama=$(ollama --version 2>&1 | tail -1)"
             echo "model=$MODEL"
-            echo "digest=$(curl -s http://localhost:11434/api/tags | jq -r --arg m "$MODEL" '.models[] | select(.name==$m) | .digest')"
+            echo "digest=$ACTUAL"
             echo "cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
           } > "meta-${{ matrix.run }}.txt"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Digest do modelo ($ACTUAL) diferente do versionado ($EXPECTED)"
+            exit 1
+          fi
       - name: Review diff with AI
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
@@ -76,9 +83,19 @@ jobs:
             result-${{ matrix.run }}.json
             meta-${{ matrix.run }}.txt
           if-no-files-found: ignore
-      - name: Gate on high severity (advisory)
-        continue-on-error: true
-        run: jq -e '[.findings[] | select(.severity=="high")] | length == 0' "result-${{ matrix.run }}.json"
+      - name: Severity gate (threshold from configuration)
+        run: |
+          SEV=$(jq -r .fail_on_severity .github/ai/review-config.json)
+          MODE=$(jq -r .gate_mode .github/ai/review-config.json)
+          N=$(jq --arg s "$SEV" '[.findings[] | select(.severity==$s)] | length' "result-${{ matrix.run }}.json")
+          echo "Achados com severidade $SEV: $N (modo: $MODE)"
+          if [ "$N" -gt 0 ]; then
+            if [ "$MODE" = "enforce" ]; then
+              exit 1
+            else
+              echo "::warning::$N achado(s) com severidade $SEV (modo consultivo)"
+            fi
+          fi
 
   compare:
     name: Reproducibility report
