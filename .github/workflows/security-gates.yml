@@ -41,7 +41,7 @@ jobs:
       - name: Review diff with AI
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash scripts/ai_review.sh "result-${{ matrix.run }}.json"
       - uses: actions/upload-artifact@v4
@@ -49,6 +49,7 @@ jobs:
         with:
           name: ai-result-${{ matrix.run }}
           path: result-${{ matrix.run }}.json
+          if-no-files-found: ignore
       - name: Gate on high severity
         run: jq -e '[.findings[] | select(.severity=="high")] | length == 0' "result-${{ matrix.run }}.json"
 
@@ -64,13 +65,30 @@ jobs:
           merge-multiple: true
       - name: Compare runs
         run: |
+          ok=1
+          total=$(ls result-*.json 2>/dev/null | wc -l)
           echo "| Run | Achados | Hash normalizado |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
           for f in result-*.json; do
-            h=$(jq -S -c '[.findings[]|{file,rule,severity}]|sort_by(.file,.rule,.severity)' "$f" | sha256sum | cut -c1-12)
-            n=$(jq '.findings|length' "$f")
-            echo "| $f | $n | $h |" >> "$GITHUB_STEP_SUMMARY"
+            if jq -e '.findings|type=="array"' "$f" > /dev/null 2>&1; then
+              h=$(jq -S -c '[.findings[]|{file,rule,severity}]|sort_by(.file,.rule,.severity)' "$f" | sha256sum | cut -c1-12)
+              n=$(jq '.findings|length' "$f")
+              echo "| $f | $n | $h |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "| $f | inválido | - |" >> "$GITHUB_STEP_SUMMARY"
+              ok=0
+            fi
           done
-          uniq=$(for f in result-*.json; do jq -S -c '[.findings[]|{file,rule,severity}]|sort_by(.file,.rule,.severity)' "$f"; done | sort -u | wc -l)
+          if [ "$total" -ne 3 ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Esperadas 3 execuções, encontradas $total." >> "$GITHUB_STEP_SUMMARY"
+            ok=0
+          fi
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Resultados distintos: $uniq (1 = reproduzível)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ok" -eq 1 ]; then
+            uniq=$(for f in result-*.json; do jq -S -c '[.findings[]|{file,rule,severity}]|sort_by(.file,.rule,.severity)' "$f"; done | sort -u | wc -l)
+            echo "Resultados distintos: $uniq (1 = reproduzível)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Relatório inválido: há execuções sem resultado válido." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
