@@ -1,0 +1,85 @@
+env:
+  contexts:
+    - name: supportdesk
+      urls:
+        - http://127.0.0.1:3000
+      includePaths:
+        - http://127.0.0.1:3000.*
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+jobs:
+  - type: requestor
+    requests:
+      - name: health
+        url: http://127.0.0.1:3000/health
+        method: GET
+        responseCode: 200
+      - name: ready
+        url: http://127.0.0.1:3000/ready
+        method: GET
+        responseCode: 200
+      - name: login with invalid credentials
+        url: http://127.0.0.1:3000/auth/login
+        method: POST
+        headers:
+          - "Content-Type:application/json"
+        data: '{"email":"nobody@example.test","password":"wrong-password-123"}'
+        responseCode: 401
+      - name: current user
+        url: http://127.0.0.1:3000/auth/me
+        method: GET
+        headers:
+          - "Authorization:Bearer ${DAST_TOKEN}"
+        responseCode: 200
+      - name: list tickets
+        url: http://127.0.0.1:3000/tickets
+        method: GET
+        headers:
+          - "Authorization:Bearer ${DAST_TOKEN}"
+        responseCode: 200
+      - name: create ticket
+        url: http://127.0.0.1:3000/tickets
+        method: POST
+        headers:
+          - "Authorization:Bearer ${DAST_TOKEN}"
+          - "Content-Type:application/json"
+        data: '{"title":"DAST probe","description":"Pedido de teste","affectedService":"Rede interna","category":"network","priority":"low"}'
+        responseCode: 201
+      - name: get ticket
+        url: http://127.0.0.1:3000/tickets/${TICKET_ID}
+        method: GET
+        headers:
+          - "Authorization:Bearer ${DAST_TOKEN}"
+        responseCode: 200
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  - type: activeScan
+    parameters:
+      context: supportdesk
+      maxRuleDurationInMins: 2
+      maxScanDurationInMins: 10
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk/reports
+      reportFile: zap-report.json
+      reportTitle: SupportDesk DAST
+  - type: report
+    parameters:
+      template: modern
+      reportDir: /zap/wrk/reports
+      reportFile: zap-report.html
+      reportTitle: SupportDesk DAST
+  - type: exitStatus
+    parameters:
+      errorLevel: High
+      warnLevel: Medium
+      okExitValue: 0
+      errorExitValue: 1
+      warnExitValue: 0
