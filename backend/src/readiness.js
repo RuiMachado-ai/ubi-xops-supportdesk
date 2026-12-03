@@ -9,6 +9,7 @@ import { createDeletionRouter } from './deletion-router.js';
 export function createService({ ticketsForUser, assignmentForUser, commentsForUser, statusForUser, deletionForUser, auth, checkReady, timeoutMs = 3000 } = {}) {
   const service = express();
   service.disable('x-powered-by');
+  service.use((_req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
   service.get('/ready', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
     let timer;

@@ -7,7 +7,7 @@ export function createApp({ tickets } = {}) {
   app.use('/tickets', (_req, res, next) => tickets ? next() : res.status(503).json({ error: 'Storage unavailable' }));
   app.post('/tickets', async (req, res) => {
     const b = req.body;
-    const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= max;
+    const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.trim().length <= max && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(v);
     if (!b || !text(b.title, 160) || !text(b.description, 5000) || !text(b.affectedService, 160) || !['hardware','software','access','network'].includes(b.category) || !['low','medium','high'].includes(b.priority)) return res.status(400).json({ error: 'Invalid ticket fields' });
     const ticket = await tickets.create({ title: b.title.trim(), description: b.description.trim(), affectedService: b.affectedService.trim(), category: b.category, priority: b.priority });
     res.location(`/tickets/${ticket.id}`).status(201).json(ticket);
