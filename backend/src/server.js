@@ -33,7 +33,8 @@ async function start() {
     deletionForUser: user => createDeletionRepository(pool, user),
     checkReady: probe
   });
-  const server = app.listen(config.port, '127.0.0.1', () => console.log(`SupportDesk API listening on 127.0.0.1:${config.port}`));
+  const host = process.env.HOST?.trim() || '127.0.0.1';
+  const server = app.listen(config.port, host, () => console.log(`SupportDesk API listening on ${host}:${config.port}`));
   server.on('error', async (err) => {
     console.error('HTTP server failed. Check PORT and whether another server is running.', { code: err.code });
     await pool.end();
