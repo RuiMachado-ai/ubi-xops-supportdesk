@@ -10,8 +10,9 @@ git diff "${BASE_SHA:?}...${HEAD_SHA:?}" -- backend/src > full.diff
 head -c "$MAX" full.diff > diff.txt
 echo "Tamanho do diff: $(wc -c < diff.txt) bytes"
 if [ ! -s diff.txt ]; then
-  echo "Diff vazio: nada para rever."
-  exit 1
+  echo "Sem alterações em backend/src: revisão por IA não aplicável."
+  jq -n '{findings: [], skipped: true, reason: "no changes under backend/src"}' > "$OUT"
+  exit 0
 fi
 
 jq -n --rawfile system .github/ai/review-prompt.md --rawfile diff diff.txt \
