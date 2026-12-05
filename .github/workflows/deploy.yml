@@ -1,0 +1,44 @@
+name: Deploy to Render
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: render-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    name: Trigger Render deploy and verify readiness
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SERVICE_URL: https://supportdesk-api-k6r0.onrender.com
+    steps:
+      - name: Trigger deploy hook
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK" ]; then echo "::error::Secret RENDER_DEPLOY_HOOK_URL em falta"; exit 1; fi
+          curl -fsS -X POST -o /dev/null "${HOOK}&ref=${GITHUB_SHA}"
+          echo "Deploy do commit ${GITHUB_SHA} pedido ao Render"
+      - name: Wait for service readiness
+        run: |
+          sleep 60
+          for i in $(seq 1 30); do
+            body=$(curl -fsS --max-time 20 "$SERVICE_URL/ready" || true)
+            if echo "$body" | grep -q '"status":"ready"'; then
+              echo "Servico pronto: $body"
+              exit 0
+            fi
+            echo "Tentativa $i: ainda nao pronto"
+            sleep 10
+          done
+          echo "::error::/ready nao respondeu ready a tempo"
+          exit 1
+      - name: Smoke test security header and auth
+        run: |
+          curl -fsS -D - -o /dev/null "$SERVICE_URL/health" | grep -i '^x-content-type-options: nosniff'
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$SERVICE_URL/tickets")
+          test "$code" = "401" || { echo "::error::/tickets sem sessao devolveu $code (esperado 401)"; exit 1; }
