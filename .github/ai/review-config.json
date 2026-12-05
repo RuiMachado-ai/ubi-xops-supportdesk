@@ -1,0 +1,12 @@
+{
+  "model": "llama3.2:3b",
+  "model_digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+  "ollama_version": "0.15.0",
+  "temperature": 0,
+  "seed": 42,
+  "max_diff_chars": 6000,
+  "num_ctx": 4096,
+  "num_predict": 512,
+  "fail_on_severity": "high",
+  "gate_mode": "advisory"
+}

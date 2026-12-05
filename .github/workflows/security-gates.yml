@@ -1,0 +1,144 @@
+name: Security gates
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [sprint-2]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  sast:
+    name: Semgrep SAST
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: semgrep/semgrep:1.183.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep scan
+        run: semgrep scan --config p/default --metrics=off --error --sarif --output semgrep.sarif backend/src
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+
+  ai-review:
+    name: AI review (run ${{ matrix.run }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ${{ fromJSON(github.event_name == 'pull_request' && '[1]' || '[1,2,3]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Cache Ollama models
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-llama3.2-3b-v1
+      - name: Install and start Ollama
+        run: |
+          V=$(jq -r .ollama_version .github/ai/review-config.json)
+          curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION="$V" sh
+          sudo systemctl stop ollama 2>/dev/null || true
+          OLLAMA_MODELS="$HOME/.ollama/models" nohup ollama serve > ollama.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -s http://localhost:11434/api/tags > /dev/null && break
+            sleep 2
+          done
+          curl -s http://localhost:11434/api/tags > /dev/null || { echo "Ollama não arrancou"; cat ollama.log; exit 1; }
+      - name: Pull pinned model
+        run: ollama pull "$(jq -r .model .github/ai/review-config.json)"
+      - name: Record environment and verify model digest
+        run: |
+          MODEL=$(jq -r .model .github/ai/review-config.json)
+          EXPECTED=$(jq -r .model_digest .github/ai/review-config.json)
+          ACTUAL=$(curl -s http://localhost:11434/api/tags | jq -r --arg m "$MODEL" '.models[] | select(.name==$m) | .digest')
+          {
+            echo "ollama=$(ollama --version 2>&1 | tail -1)"
+            echo "model=$MODEL"
+            echo "digest=$ACTUAL"
+            echo "cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
+          } > "meta-${{ matrix.run }}.txt"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Digest do modelo ($ACTUAL) diferente do versionado ($EXPECTED)"
+            exit 1
+          fi
+      - name: Review diff with AI
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash scripts/ai_review.sh "result-${{ matrix.run }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-result-${{ matrix.run }}
+          path: |
+            result-${{ matrix.run }}.json
+            meta-${{ matrix.run }}.txt
+          if-no-files-found: ignore
+      - name: Severity gate (threshold from configuration)
+        run: |
+          SEV=$(jq -r .fail_on_severity .github/ai/review-config.json)
+          MODE=$(jq -r .gate_mode .github/ai/review-config.json)
+          N=$(jq --arg s "$SEV" '[.findings[] | select(.severity==$s)] | length' "result-${{ matrix.run }}.json")
+          echo "Achados com severidade $SEV: $N (modo: $MODE)"
+          if [ "$N" -gt 0 ]; then
+            if [ "$MODE" = "enforce" ]; then
+              exit 1
+            else
+              echo "::warning::$N achado(s) com severidade $SEV (modo consultivo)"
+            fi
+          fi
+
+  compare:
+    name: Reproducibility report
+    if: github.event_name != 'pull_request' && always()
+    needs: ai-review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ai-result-*
+          merge-multiple: true
+      - name: Compare runs
+        run: |
+          ok=1
+          total=$(ls result-*.json 2>/dev/null | wc -l)
+          echo "| Run | Achados | Hash normalizado |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for f in result-*.json; do
+            if jq -e '.findings|type=="array"' "$f" > /dev/null 2>&1; then
+              h=$(jq -S -c '[.findings[]|{file,rule,severity}]|sort_by(.file,.rule,.severity)' "$f" | sha256sum | cut -c1-12)
+              n=$(jq '.findings|length' "$f")
+              echo "| $f | $n | $h |" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "| $f | inválido | - |" >> "$GITHUB_STEP_SUMMARY"
+              ok=0
+            fi
+          done
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Ambiente registado:" >> "$GITHUB_STEP_SUMMARY"
+          for m in meta-*.txt; do
+            echo "- $m: $(tr '\n' ' ' < "$m")" >> "$GITHUB_STEP_SUMMARY"
+          done
+          digests=$(grep -h '^digest=' meta-*.txt 2>/dev/null | sort -u | wc -l)
+          echo "Digests de modelo distintos: $digests" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$total" -ne 3 ]; then
+            echo "Esperadas 3 execuções, encontradas $total." >> "$GITHUB_STEP_SUMMARY"
+            ok=0
+          fi
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ok" -eq 1 ]; then
+            uniq=$(for f in result-*.json; do jq -S -c '[.findings[]|{file,rule,severity}]|sort_by(.file,.rule,.severity)' "$f"; done | sort -u | wc -l)
+            echo "Resultados distintos: $uniq (1 = reproduzível)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Relatório inválido: há execuções sem resultado válido." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

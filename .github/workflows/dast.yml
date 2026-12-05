@@ -1,0 +1,111 @@
+name: DAST
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [sprint-2]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  zap-dast:
+    name: ZAP DAST (ephemeral stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: supportdesk_ci
+          POSTGRES_DB: supportdesk_dast
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U supportdesk_ci -d supportdesk_dast"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://supportdesk_ci@localhost:5432/supportdesk_dast
+      PORT: '3000'
+      PGHOST: localhost
+      PGUSER: supportdesk_ci
+      PGDATABASE: supportdesk_dast
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies and psql client
+        run: |
+          npm ci --no-audit --no-fund --prefix backend
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+      - name: Apply migrations
+        run: |
+          for f in backend/sql/*.sql; do
+            echo "Aplicar $f"
+            psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Create DAST user
+        working-directory: backend
+        run: |
+          PW="Aa1-$(openssl rand -hex 12)"
+          echo "::add-mask::$PW"
+          echo "DAST_PASSWORD=$PW" >> "$GITHUB_ENV"
+          PROVISION_EMAIL=dast@example.test PROVISION_NAME="DAST Technician" \
+          PROVISION_ROLE=technician PROVISION_PASSWORD="$PW" node scripts/provision-user.js
+      - name: Start API
+        working-directory: backend
+        run: |
+          nohup node src/server.js > "$GITHUB_WORKSPACE/server.log" 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fs http://127.0.0.1:3000/ready > /dev/null && exit 0
+            sleep 1
+          done
+          echo "API não ficou pronta"; cat "$GITHUB_WORKSPACE/server.log"; exit 1
+      - name: Login and seed one ticket
+        run: |
+          TOKEN=$(curl -fsS -X POST http://127.0.0.1:3000/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"email\":\"dast@example.test\",\"password\":\"$DAST_PASSWORD\"}" | jq -r .token)
+          if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then echo "Login falhou"; exit 1; fi
+          echo "::add-mask::$TOKEN"
+          echo "DAST_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          ID=$(curl -fsS -X POST http://127.0.0.1:3000/tickets \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+            -d '{"title":"DAST seed","description":"Pedido de teste para o scan DAST","affectedService":"Rede interna","category":"network","priority":"low"}' | jq -r .id)
+          echo "TICKET_ID=$ID" >> "$GITHUB_ENV"
+      - name: Run ZAP automation plan
+        run: |
+          mkdir -p dast/reports
+          envsubst '${DAST_TOKEN} ${TICKET_ID}' < security/zap/plan.yaml > dast/plan.yaml
+          chmod -R a+rwx dast
+          docker pull ghcr.io/zaproxy/zaproxy:stable
+          docker image inspect ghcr.io/zaproxy/zaproxy:stable --format '{{index .RepoDigests 0}}' > dast/reports/zap-image.txt
+          set +e
+          docker run --rm --network host -v "$PWD/dast:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable zap.sh -cmd -autorun /zap/wrk/plan.yaml
+          code=$?
+          rm -f dast/plan.yaml
+          exit $code
+      - name: DAST summary
+        if: always()
+        run: |
+          {
+            echo "### DAST (ZAP)"
+            echo "Imagem: $(cat dast/reports/zap-image.txt 2>/dev/null)"
+            if [ -f dast/reports/zap-report.json ]; then
+              jq -r '[.site[].alerts[]? | .riskdesc] | group_by(.) | map("- \(.[0]): \(length)") | .[]' dast/reports/zap-report.json
+            else
+              echo "Relatório JSON não gerado."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-reports
+          path: dast/reports
+          if-no-files-found: ignore
