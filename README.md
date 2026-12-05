@@ -58,3 +58,5 @@ Limite da evidência: a consulta posterior do pedido foi feita diretamente no Po
 - Confirmar as evidências SCRUM e os registos de Architectural Feedback no Jira antes de encerrar a sprint.
 - Rever o restante backlog e as alterações antes de preparar a integração em `main`.
 - Segurança, gates de IA, deploy e observabilidade continuam a exigir verificação própria; os resultados acima não comprovam a sua implementação.
+
+  API em produção: [https://supportdesk-api-k6r0.onrender.com](https://supportdesk-api-k6r0.onrender.com)
