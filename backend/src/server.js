@@ -31,7 +31,9 @@ async function start() {
     commentsForUser: user => createCommentRepository(pool, user),
     statusForUser: user => createStatusRepository(pool, user),
     deletionForUser: user => createDeletionRepository(pool, user),
-    checkReady: probe
+    checkReady: probe,
+    poolStats: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
+    metricsToken: process.env.METRICS_TOKEN?.trim() || undefined
   });
   const host = process.env.HOST?.trim() || '127.0.0.1';
   const server = app.listen(config.port, host, () => console.log(`SupportDesk API listening on ${host}:${config.port}`));
