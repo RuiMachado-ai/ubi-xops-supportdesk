@@ -1,6 +1,6 @@
 # Reprodutibilidade do gate de IA (P2)
 
-Este documento descreve a configuração versionada do gate de revisão de código por IA, como se verifica a sua reprodutibilidade e quais são as limitações conhecidas. Corresponde à prática P2 do enunciado: a configuração de cada gate de IA (prompt, modelo, parâmetros, limiares) é versionada com o código e o mesmo gate é executado mais do que uma vez sob a mesma configuração para verificar se a decisão é estável.
+Este documento descreve a configuração versionada do gate de revisão de código por IA, como se verifica a sua reprodutibilidade, os resultados obtidos e as limitações conhecidas. Corresponde à prática P2 do enunciado: a configuração de cada gate de IA (prompt, modelo, parâmetros, limiares) é versionada com o código e o mesmo gate é executado mais do que uma vez sob a mesma configuração para verificar se a decisão é estável.
 
 ## Configuração versionada
 
@@ -49,15 +49,33 @@ O job "Reproducibility report" recolhe os três resultados, normaliza cada lista
 
 ### Condição para um teste válido
 
-O relatório só tem significado se o diff incluir alterações em `backend/src`. Numa execução manual na `main` o diff é vazio, as três execuções são saltadas e o resultado é trivialmente igual. A verificação deve ser feita numa branch com alterações de código em relação à `main`.
+O relatório só tem significado se o diff incluir alterações em `backend/src`. Numa execução manual na `main` o diff é vazio, as três execuções são saltadas e o resultado é trivialmente igual. A verificação foi por isso feita numa branch de teste (`scrum-test-ai-gate`) com uma alteração mínima em `backend/src/config.js` (um comentário de uma linha, sem efeito funcional).
 
 ## Resultados
 
-| Data | Branch | Commit | Execuções | Resultados distintos | Digests distintos | Conclusão |
-|---|---|---|---|---|---|---|
-| Por preencher | | | 3 | | | |
+| Campo | Valor |
+|---|---|
+| Data | 09/12/2026 |
+| Branch | `scrum-test-ai-gate` |
+| Commit | `e1b294d` |
+| Execução do workflow | 48400914205 |
+| Execuções | 3 |
+| Achados por execução | 2, 2, 2 |
+| Hash normalizado | `d2997f6cea83` nas três execuções |
+| Resultados distintos | 1 (reproduzível) |
+| Digests de modelo distintos | 1 |
 
-Notas da execução: por preencher (número de achados por execução e eventual instabilidade).
+Ambiente registado em cada execução:
+
+| Execução | Ollama | Modelo | CPU |
+|---|---|---|---|
+| 1 | 0.15.0 | llama3.2:3b | Intel Xeon 6975P-C |
+| 2 | 0.15.0 | llama3.2:3b | AMD EPYC 9V74 80-Core |
+| 3 | 0.15.0 | llama3.2:3b | AMD EPYC 9V45 96-Core |
+
+Conclusão: com a mesma configuração e o mesmo digest, o gate devolveu a mesma decisão nas três execuções, mesmo em três CPUs diferentes. Neste teste não foi observada instabilidade.
+
+A reprodutibilidade não implica correcção. O diff de teste continha apenas um comentário, e o modelo devolveu 2 achados em todas as execuções. O conteúdo desses achados não foi avaliado neste documento. Se corresponderem a falsos positivos, mostram que o gate é estável mas pouco preciso, o que justifica o modo consultivo.
 
 ## Instabilidade e mitigações
 
@@ -68,19 +86,18 @@ Fontes de variabilidade consideradas e o que cada medida faz:
 - Alteração do runtime: a versão do Ollama está fixa na configuração.
 - Resposta mal formada: o script valida o JSON e falha em vez de aceitar resultados vazios (ver SCRUM-24).
 - Entrada diferente: o limite do diff e o limite de contexto são fixos.
-
-Sem controlo: o hardware do runner. O CPU é registado em cada execução para que uma diferença possa ser explicada.
+- Hardware do runner: não é controlado. O CPU é registado em cada execução e, neste teste, três CPUs diferentes deram o mesmo resultado.
 
 ## Limitações conhecidas
 
 - O diff é truncado a 6000 caracteres, por isso alterações grandes podem ficar parcialmente por rever.
 - O modelo é pequeno (3B parâmetros) e pode ter falsos positivos e falsos negativos. Por isso o gate está em modo consultivo e não substitui o Semgrep nem a revisão humana.
-- A reprodutibilidade verificada aplica-se à combinação de configuração e ambiente registada. Não garante o mesmo resultado noutro hardware.
+- A verificação baseia-se numa única alteração de teste, de pequena dimensão. Diffs maiores ou mais complexos podem comportar-se de forma diferente.
 - O gate só analisa `backend/src`. Alterações noutras pastas são saltadas.
 
 ## Decisão sobre o modo do gate
 
-O gate está em `advisory`: achados `high` geram um aviso e não bloqueiam o merge. A razão é o risco de falsos positivos de um modelo pequeno. A passagem para `enforce` fica dependente dos resultados da verificação acima.
+O gate está em `advisory`: achados `high` geram um aviso e não bloqueiam o merge. A razão é o risco de falsos positivos de um modelo pequeno. A estabilidade verificada acima não chega, por si só, para passar a `enforce`, porque não mede a precisão dos achados.
 
 ## Relação com o Architectural Feedback
 
