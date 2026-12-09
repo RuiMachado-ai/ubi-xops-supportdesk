@@ -1,0 +1,106 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* A aplicação só tem tema claro: os estilos dark: dos componentes shadcn só valem dentro de .dark,
+   e não por o sistema operativo estar em modo escuro (que deixava os campos cinzentos). */
+@custom-variant dark (&:is(.dark *));
+
+/* Base da aplicação: cinzento frio e tinta azul-ardósia. */
+/* A lista de pedidos segue o padrão de helpdesk (azul como cor de ação, pílulas semânticas); */
+/* as outras páginas seguem-no quando forem trabalhadas (ver PRODUCT.md). */
+/* A cor --tag (amarelo) só é usada pela etiqueta do número no detalhe. */
+:root {
+  --radius: 0.375rem;
+  --background: #f4f6f8;
+  --foreground: #1d2733;
+  --card: #ffffff;
+  --card-foreground: #1d2733;
+  --popover: #ffffff;
+  --popover-foreground: #1d2733;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #e6eaee;
+  --secondary-foreground: #1d2733;
+  --muted: #e6eaee;
+  --muted-foreground: #556270;
+  --accent: #e6eaee;
+  --accent-foreground: #1d2733;
+  --destructive: #b42318;
+  --border: #d5dbe1;
+  --input: #c3ccd5;
+  --ring: #2563eb;
+  --tag: #f2c230;
+  --tag-foreground: #1d2733;
+  --priority-high: #b42318;
+  --priority-medium: #a15c07;
+  --priority-low: #5b6b7a;
+}
+
+/* Liga as variáveis acima aos nomes de cor do Tailwind (ex.: bg-tag, text-priority-high). */
+@theme inline {
+  --font-sans: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+  --color-tag: var(--tag);
+  --color-tag-foreground: var(--tag-foreground);
+  --color-priority-high: var(--priority-high);
+  --color-priority-medium: var(--priority-medium);
+  --color-priority-low: var(--priority-low);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  /* Detalhes do browser: seleção de texto e barras de deslocamento em vez dos valores por defeito. */
+  ::selection {
+    @apply bg-blue-200 text-gray-900;
+  }
+  html {
+    scrollbar-color: #cbd5e1 transparent;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Crachá do ecrã de entrada: balança uma vez ao carregar, só se a pessoa não pediu menos movimento. */
+@keyframes badge-swing {
+  from { transform: rotate(5deg); }
+  to { transform: rotate(0deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .badge-swing {
+    animation: badge-swing 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    transform-origin: top center;
+  }
+}
+
+/* Nome impresso no cartão: o tipo estreita-se com uma transição curta, e sem ela se a pessoa pediu menos movimento. */
+.badge-name {
+  transition: font-stretch 180ms ease-out, font-size 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .badge-name { transition: none; }
+}
