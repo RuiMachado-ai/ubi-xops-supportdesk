@@ -1,24 +1,24 @@
-// Identidade declarada, guardada no browser; NÃO é autenticação.
-// Quando houver autenticação a sério, substitui-se este ficheiro.
+// Sessão guardada no browser: token devolvido pelo backend, perfil e nome.
 // Usa sessionStorage: cada separador tem a sua sessão (dá para mostrar
 // um colaborador e um técnico lado a lado).
 // memory é uma cópia de reserva para browsers que bloqueiam o armazenamento.
 const KEY = 'supportdesk.session'
 let memory = null
 
-// Nomes dos perfis, usados no ecrã de entrada.
-export const ROLE_LABELS = { employee: 'Colaborador', technician: 'Técnico de suporte' }
+// Nomes dos perfis (iguais aos do backend: collaborator e technician).
+export const ROLE_LABELS = { collaborator: 'Colaborador', technician: 'Técnico de suporte' }
 
-// Tamanho máximo do nome (igual ao da API).
-export const NAME_MAX = 80
+// Tamanho máximo do nome (o backend aceita até 160).
+export const NAME_MAX = 160
 
-// Valida e limpa uma sessão: o perfil tem de ser conhecido e o nome ter 1 a 80 letras
-// (sem espaços nas pontas). Se não for válida devolve null.
+// Valida e limpa uma sessão: perfil conhecido, token de 64 caracteres hexadecimais e nome.
+// Se não for válida devolve null.
 function normalize(value) {
   if (!value || typeof value !== 'object' || !Object.hasOwn(ROLE_LABELS, value.role)) return null
+  if (typeof value.token !== 'string' || !/^[a-f0-9]{64}$/i.test(value.token)) return null
   const name = typeof value.name === 'string' ? value.name.trim() : ''
   if (name.length < 1 || name.length > NAME_MAX) return null
-  return { role: value.role, name }
+  return { token: value.token, role: value.role, name }
 }
 
 // Lê a sessão deste separador (ou null se não houver ou estiver corrompida).

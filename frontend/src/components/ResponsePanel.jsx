@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useSignOutOnUnauthorized } from '@/hooks/useSession.jsx'
 import { STATUS_LABELS } from '@/lib/labels.js'
 
-// Tamanho máximo da resposta (igual ao da API).
+// Tamanho máximo da resposta (igual ao do backend).
 const RESPONSE_MAX = 5000
 
 // Compara o que o técnico escreveu com o que já está guardado e monta só o que mudou.
@@ -17,8 +17,7 @@ const RESPONSE_MAX = 5000
 function collectChanges(ticket, status, response) {
   const changes = {}
   if (status !== ticket.status) changes.status = status
-  // A resposta compara-se sem espaços nas pontas: espaços a mais não contam como resposta nova
-  // (nem mudam quem respondeu).
+  // A resposta compara-se sem espaços nas pontas: espaços a mais não contam como resposta nova.
   const trimmed = response.trim()
   const saved = ticket.response ?? ''
   if (!trimmed) {
@@ -32,6 +31,7 @@ function collectChanges(ticket, status, response) {
 }
 
 // Painel Responder (só técnicos): mudar o estado e escrever a resposta.
+// O backend só aceita passar a "Em curso" ou "Fechado"; "Aberto" é só o estado inicial.
 // onSaved avisa a página com o pedido já atualizado.
 export default function ResponsePanel({ ticket, onSaved }) {
   const [status, setStatus] = useState(ticket.status)
@@ -41,16 +41,11 @@ export default function ResponsePanel({ ticket, onSaved }) {
   const [message, setMessage] = useState(null)
   useSignOutOnUnauthorized(error)
 
-  // pending = alterações por guardar. O botão só fica ativo se houver algo para guardar
-  // (ou um erro para explicar).
   const pending = collectChanges(ticket, status, response)
   const dirty = Boolean(pending.error) || Object.keys(pending.changes).length > 0
 
-  // Guardar: valida, envia só o que mudou e atualiza o ecrã.
-  // Em caso de erro mantém o que o técnico escreveu.
   async function handleSubmit(event) {
     event.preventDefault()
-    // Evita enviar duas vezes se clicarem depressa.
     if (saving) return
     const { changes, error: invalid } = pending
     setError(null)
@@ -81,7 +76,7 @@ export default function ResponsePanel({ ticket, onSaved }) {
           <RadioGroup value={status} onValueChange={setStatus} aria-labelledby="status-legend" className="flex flex-wrap gap-6">
             {Object.entries(STATUS_LABELS).map(([value, label]) => (
               <div key={value} className="flex items-center gap-2">
-                <RadioGroupItem id={`status-${value}`} value={value} />
+                <RadioGroupItem id={`status-${value}`} value={value} disabled={value === 'open'} />
                 <Label htmlFor={`status-${value}`} className="font-normal">{label}</Label>
               </div>
             ))}
