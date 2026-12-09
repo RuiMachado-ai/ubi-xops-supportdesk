@@ -2,8 +2,8 @@ import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { useSession } from '@/hooks/useSession.jsx'
 
-// Como o perfil aparece no cabeçalho, ex.: Ana, colaborador.
-const ROLE_IN_SENTENCE = { employee: 'colaborador', technician: 'técnico de suporte' }
+// Como o perfil aparece no cabeçalho, ex.: Colaborador Demo, colaborador.
+const ROLE_IN_SENTENCE = { collaborator: 'colaborador', technician: 'técnico de suporte' }
 
 // Estrutura comum de todas as páginas (cabeçalho + conteúdo).
 // Sem sessão, envia para /login e lembra a página pedida para voltar lá depois.
@@ -16,7 +16,7 @@ export default function AppLayout() {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
 
-  // Sair: limpa a sessão e volta ao ecrã de entrada.
+  // Sair: revoga o token, limpa a sessão e volta ao ecrã de entrada.
   const handleSignOut = () => {
     signOut()
     navigate('/login', { replace: true })
@@ -44,5 +44,5 @@ export default function AppLayout() {
 // Protege páginas só para colaboradores (ex.: criar pedido): os técnicos são enviados para a lista.
 export function EmployeeOnly({ children }) {
   const { session } = useSession()
-  return session?.role === 'employee' ? children : <Navigate to="/tickets" replace />
+  return session?.role === 'collaborator' ? children : <Navigate to="/tickets" replace />
 }

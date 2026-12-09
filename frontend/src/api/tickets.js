@@ -1,4 +1,4 @@
-// Único ficheiro que conhece os endereços e o formato da API.
+// Único ficheiro (com auth.js) que conhece os endereços e o formato da API.
 // Se a API mudar, só é preciso mexer aqui.
 import { getSession } from '@/lib/session.js'
 
@@ -15,26 +15,25 @@ export class ApiError extends Error {
   }
 }
 
-// Endereço da API: vem de VITE_API_URL (ficheiro .env); sem ele usa o servidor local.
-const DEFAULT_API_URL = 'http://localhost:3000'
-
-function baseUrl() {
-  return (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/+$/, '')
+// Endereço da API. Por omissão usa /api, que o servidor do Vite encaminha para o backend
+// (ver vite.config.js); assim o browser não faz pedidos entre origens e não é preciso CORS.
+export function baseUrl() {
+  return (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
 }
 
-// Cabeçalhos com o perfil e o nome da sessão. O nome vai codificado
-// (ex.: João -> Jo%C3%A3o) porque os cabeçalhos HTTP não aceitam acentos.
-function identityHeaders() {
+// Cabeçalho com o token da sessão (o backend exige Authorization: Bearer).
+function authHeaders() {
   const session = getSession()
-  return session ? { 'X-User-Role': session.role, 'X-User-Name': encodeURIComponent(session.name) } : {}
+  return session ? { Authorization: `Bearer ${session.token}` } : {}
 }
 
-// Faz o pedido HTTP: junta os cabeçalhos de identidade, converte falhas em ApiError
-// e devolve o JSON da resposta.
+const JSON_HEADERS = { 'Content-Type': 'application/json' }
+
+// Faz o pedido HTTP: junta o token, converte falhas em ApiError e devolve o JSON da resposta.
 async function request(path, init = {}) {
   let response
   try {
-    response = await fetch(baseUrl() + path, { ...init, headers: { ...init.headers, ...identityHeaders() } })
+    response = await fetch(baseUrl() + path, { ...init, headers: { ...init.headers, ...authHeaders() } })
   } catch (error) {
     // AbortError = pedido cancelado de propósito (ex.: saímos da página); não é falha de rede.
     if (error?.name === 'AbortError') throw error
@@ -44,33 +43,68 @@ async function request(path, init = {}) {
   return response.json()
 }
 
+// O backend devolve creatorId (número); o ecrã mostra um texto.
+function normalizeTicket(ticket) {
+  return {
+    ...ticket,
+    createdBy: ticket.creatorId ? `Colaborador n.º ${ticket.creatorId}` : undefined,
+    response: null,
+    respondedBy: null,
+    respondedAt: null,
+  }
+}
+
 // GET /tickets?limit=...&offset=... : uma página de pedidos.
-export function listTickets({ limit = PAGE_SIZE, offset = 0, signal } = {}) {
+export async function listTickets({ limit = PAGE_SIZE, offset = 0, signal } = {}) {
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-  return request(`/tickets?${query}`, { signal })
+  const tickets = await request(`/tickets?${query}`, { signal })
+  return tickets.map(normalizeTicket)
 }
 
-// GET /tickets/:id : um pedido.
-export function getTicket(id, { signal } = {}) {
-  return request(`/tickets/${encodeURIComponent(id)}`, { signal })
+// GET /tickets/:id e GET /tickets/:id/comments : um pedido com a resposta do suporte.
+// A resposta é o último comentário de quem não criou o pedido.
+export async function getTicket(id, { signal } = {}) {
+  const safeId = encodeURIComponent(id)
+  const ticket = await request(`/tickets/${safeId}`, { signal })
+  const comments = await request(`/tickets/${safeId}/comments?limit=100`, { signal })
+  const reply = [...comments].reverse().find((comment) => comment.authorId !== ticket.creatorId)
+  return {
+    ...normalizeTicket(ticket),
+    response: reply?.body ?? null,
+    respondedBy: reply ? 'Equipa de suporte' : null,
+    respondedAt: reply?.createdAt ?? null,
+  }
 }
 
-// POST /tickets : cria um pedido (só colaboradores).
-export function createTicket(data) {
-  return request('/tickets', {
+// POST /tickets : cria um pedido.
+export async function createTicket(data) {
+  const ticket = await request('/tickets', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: JSON_HEADERS,
     body: JSON.stringify(data),
   })
+  return normalizeTicket(ticket)
 }
 
-// PATCH /tickets/:id : estado e/ou resposta (só técnicos); changes leva só o que mudou.
-export function updateTicket(id, changes) {
-  return request(`/tickets/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(changes),
-  })
+// Estado (PATCH /tickets/:id/status) e/ou resposta (POST /tickets/:id/comments), só técnicos.
+// changes leva só o que mudou. Devolve o pedido já atualizado.
+export async function updateTicket(id, changes) {
+  const safeId = encodeURIComponent(id)
+  if (changes.status) {
+    await request(`/tickets/${safeId}/status`, {
+      method: 'PATCH',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ status: changes.status }),
+    })
+  }
+  if (changes.response) {
+    await request(`/tickets/${safeId}/comments`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ body: changes.response }),
+    })
+  }
+  return getTicket(id)
 }
 
 // Texto para o utilizador em cada tipo de erro (sem detalhes técnicos).
@@ -79,5 +113,7 @@ export function userMessage(error) {
   if (error?.status === 403) return 'Este perfil não pode fazer esta ação.'
   if (error?.status === 400) return 'Verifique os campos do pedido.'
   if (error?.status === 404) return 'Pedido não encontrado.'
+  if (error?.status === 409) return 'Esta mudança de estado não é permitida.'
+  if (error?.status === 429) return 'Demasiadas tentativas. Aguarde alguns minutos.'
   return 'Serviço indisponível, tente mais tarde.'
 }
