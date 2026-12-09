@@ -7,7 +7,7 @@ import { createStatusRouter } from './status-router.js';
 import { createDeletionRouter } from './deletion-router.js';
 import { createMetrics, metricsHandler } from './metrics.js';
 
-export function createService({ ticketsForUser, assignmentForUser, commentsForUser, statusForUser, deletionForUser, auth, checkReady, poolStats, metricsToken, timeoutMs = 3000 } = {}) {
+export function createService({ ticketsForUser, assignmentForUser, commentsForUser, statusForUser, deletionForUser, auth, checkReady, poolStats, metricsToken, version, timeoutMs = 3000 } = {}) {
   const service = express();
   service.disable('x-powered-by');
   service.use((_req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); next(); });
@@ -24,7 +24,7 @@ export function createService({ ticketsForUser, assignmentForUser, commentsForUs
         Promise.resolve().then(readyCheck),
         new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Readiness timeout')), timeoutMs); })
       ]);
-      res.json({ status: 'ready', service: 'supportdesk-api' });
+      res.json({ status: 'ready', service: 'supportdesk-api', version });
     } catch {
       res.status(503).json({ status: 'not_ready', service: 'supportdesk-api' });
     } finally { clearTimeout(timer); }

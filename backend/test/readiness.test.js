@@ -32,3 +32,15 @@ test('readiness returns unavailable when probe does not settle', async t => {
   assert.equal(r.status, 503);
   await r.text();
 });
+test('readiness reports the running version when configured', async t => {
+  const base = await open(t, { checkReady: async () => {}, version: 'abc123' });
+  const r = await fetch(base + '/ready');
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { status: 'ready', service: 'supportdesk-api', version: 'abc123' });
+});
+test('not_ready response never exposes the version', async t => {
+  const base = await open(t, { checkReady: async () => { throw new Error('down'); }, version: 'abc123' });
+  const r = await fetch(base + '/ready');
+  assert.equal(r.status, 503);
+  assert.deepEqual(await r.json(), { status: 'not_ready', service: 'supportdesk-api' });
+});

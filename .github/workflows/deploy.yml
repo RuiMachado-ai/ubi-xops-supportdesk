@@ -23,19 +23,24 @@ jobs:
           if [ -z "$HOOK" ]; then echo "::error::Secret RENDER_DEPLOY_HOOK_URL em falta"; exit 1; fi
           curl -fsS -X POST -o /dev/null "${HOOK}&ref=${GITHUB_SHA}"
           echo "Deploy do commit ${GITHUB_SHA} pedido ao Render"
-      - name: Wait for service readiness
+      - name: Wait for service readiness and expected version
         run: |
           sleep 60
           for i in $(seq 1 30); do
             body=$(curl -fsS --max-time 20 "$SERVICE_URL/ready" || true)
             if echo "$body" | grep -q '"status":"ready"'; then
-              echo "Servico pronto: $body"
-              exit 0
+              running=$(echo "$body" | jq -r '.version // empty' 2>/dev/null || true)
+              if [ "$running" = "$GITHUB_SHA" ]; then
+                echo "Servico pronto na versao esperada: $running"
+                exit 0
+              fi
+              echo "Tentativa $i: pronto, mas a versao em execucao (${running:-desconhecida}) difere de $GITHUB_SHA"
+            else
+              echo "Tentativa $i: ainda nao pronto"
             fi
-            echo "Tentativa $i: ainda nao pronto"
             sleep 10
           done
-          echo "::error::/ready nao respondeu ready a tempo"
+          echo "::error::/ready nao respondeu ready com a versao $GITHUB_SHA a tempo"
           exit 1
       - name: Smoke test security header and auth
         run: |
