@@ -1,3 +1,4 @@
+// Valida DATABASE_URL e PORT no arranque (falha de forma explícita, sem expor credenciais).
 export function readConfig(env = process.env) {
   if (!env.DATABASE_URL?.trim()) throw new Error('DATABASE_URL is required');
   let url;
