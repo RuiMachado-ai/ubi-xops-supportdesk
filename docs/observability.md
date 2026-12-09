@@ -7,10 +7,11 @@ Este documento descreve a camada de observabilidade da API, o dashboard e o aler
 | Item | Estado |
 |---|---|
 | Endpoint `/metrics` em produção, protegido por token | Feito (PR #5) |
-| Recolha no Grafana Cloud (Metrics Endpoint) | A fazer |
-| Dashboard | A fazer |
-| Alertas | A fazer |
-| Evidências (capturas de ecrã) | A fazer |
+| Recolha no Grafana Cloud (Metrics Endpoint) | Feito |
+| Dashboard | Feito |
+| Alertas (3 regras, notificação por email) | Feito |
+| Teste de disparo de um alerta | Feito (09/12/2026) |
+| Evidências (capturas de ecrã) | Guardadas pela equipa fora do repositório |
 
 ## Endpoint `/metrics`
 
@@ -42,7 +43,7 @@ Configuração do scrape job: URL `https://supportdesk-api-k6r0.onrender.com/met
 
 ## Dashboard "SupportDesk — saúde e dependência da BD"
 
-Painéis propostos e as consultas PromQL de cada um:
+Painéis e as consultas PromQL de cada um:
 
 1. Pedidos por segundo por rota: `sum by (route) (rate(supportdesk_http_requests_total[5m]))`.
 2. Taxa de erros 5xx: `sum(rate(supportdesk_http_requests_total{status=~"5.."}[5m])) / sum(rate(supportdesk_http_requests_total[5m]))`.
@@ -56,6 +57,8 @@ Os painéis 3, 4 e 6 estão lado a lado de propósito, porque mostram se a degra
 
 ## Alertas
 
+As três regras estão configuradas no Grafana Cloud, na pasta `SupportDesk`, e notificam por email através do contact point `email-equipa`.
+
 | Alerta | Expressão PromQL | Duração | Significado |
 |---|---|---|---|
 | Base de dados indisponível | `supportdesk_db_up == 0` | 2 min | A sonda falhou e a API deixou de responder a pedidos que dependem da base de dados. |
@@ -63,6 +66,10 @@ Os painéis 3, 4 e 6 estão lado a lado de propósito, porque mostram se a degra
 | Latência alta em `/tickets` | `histogram_quantile(0.95, sum by (le) (rate(supportdesk_http_request_duration_seconds_bucket{route=~"/tickets.*"}[5m]))) > 0.5` | 5 min | O p95 dos pedidos de tickets passou 500 ms. |
 
 O alerta do pool saturado é o que sustenta a conclusão arquitetural abaixo.
+
+### Teste de disparo
+
+Em 09/12/2026, a regra "Base de dados indisponível" foi alterada temporariamente (condição `< 2` e duração 0) para forçar o disparo. A regra passou a Firing e o email chegou ao contact point. A condição original (`< 1`, 2 min) foi reposta depois do teste e a regra voltou a Normal.
 
 ## Propriedade arquitetural revelada
 
@@ -74,7 +81,7 @@ O alerta do pool saturado é o que sustenta a conclusão arquitetural abaixo.
 
 Consequência: a base de dados é um ponto único de falha e o gargalo de escalabilidade. Escalar a API sem escalar a base de dados não melhora a capacidade; só aumenta a pressão sobre o pool.
 
-Os painéis 3, 4 e 6 do dashboard e o alerta do pool saturado tornam esta dependência visível. A hipótese de que a latência e a readiness degradam em conjunto está por confirmar com dados reais (ver Evidências).
+Os painéis 3, 4 e 6 do dashboard e o alerta do pool saturado tornam esta dependência visível. A hipótese de que a latência e a readiness degradam em conjunto ainda não foi confirmada com carga real (ver Evidências).
 
 ### Limitação conhecida
 
@@ -86,9 +93,13 @@ A métrica `supportdesk_db_up` só é atualizada quando o `/ready` é chamado, p
 - Limitar o tamanho do pool e definir tempos limite por rota.
 - Usar réplica de leitura ou cache nas rotas de listagem, se a carga o justificar.
 
-## Evidências a juntar
+## Evidências
 
-- Captura do dashboard com tráfego real.
-- Captura da regra de alerta configurada no Grafana Cloud.
-- Captura de um disparo ou teste do alerta (por exemplo, com o pool a saturar sob carga controlada).
-- Resultado da hipótese: a latência e a readiness degradam em conjunto quando o pool satura, sim ou não.
+Capturas de ecrã guardadas pela equipa para a entrega:
+
+- Dashboard com tráfego.
+- Lista das três regras de alerta no Grafana Cloud.
+- Regra "Base de dados indisponível" em Firing durante o teste, e o email recebido.
+- A mesma regra de volta a Normal depois de reposta.
+
+Por confirmar: a hipótese de que a latência e a readiness degradam em conjunto quando o pool satura. Requer um teste de carga controlado.
