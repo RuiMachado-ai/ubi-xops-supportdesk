@@ -4,6 +4,11 @@ Projeto académico UBI Plataformas e Serviços X-Ops 2026/27. Aplicação de ges
 
 Equipa: Rui Machado e João Vitor.
 
+## Links
+
+- Site em produção: [https://ubi-xops-supportdesk.onrender.com/login](https://ubi-xops-supportdesk.onrender.com/login)
+- API em produção: [https://supportdesk-api-k6r0.onrender.com](https://supportdesk-api-k6r0.onrender.com) (estado em `/ready`)
+
 ## Evolução
 
 - Sprint 1: aplicação inicial, arquitetura, testes e pipeline básica.
@@ -84,5 +89,3 @@ Limite da evidência: a consulta posterior do pedido foi feita diretamente no Po
 - Confirmar as evidências SCRUM e os registos de Architectural Feedback no Jira antes de encerrar a sprint.
 - Rever o restante backlog e as alterações antes de preparar a integração em `main`.
 - Segurança, gates de IA, deploy e observabilidade continuam a exigir verificação própria; os resultados acima não comprovam a sua implementação.
-
-  API em produção: [https://supportdesk-api-k6r0.onrender.com](https://supportdesk-api-k6r0.onrender.com)
