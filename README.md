@@ -8,6 +8,7 @@ Equipa: Rui Machado e João Vitor.
 
 - Sprint 1: aplicação inicial, arquitetura, testes e pipeline básica.
 - Sprint 2 (branch `sprint-2`): API com PostgreSQL, verificações de liveness e readiness, instalação reprodutível de dependências e validação automática e local. Estas verificações não equivalem ao encerramento de toda a sprint.
+- Frontend (PR 10 a 12, integrados em `main`): aplicação React ligada à API, CI própria, publicação no Render e login com email e password.
 
 ## Backend
 
@@ -23,6 +24,14 @@ A configuração de arranque usa `DATABASE_URL` e `PORT`. O servidor PostgreSQL 
 
 Os comandos `npm` são executados num terminal, como o PowerShell, dentro de `backend/`, e não no SQL Shell (`psql`).
 
+## Frontend
+
+Aplicação React (Vite) em `frontend/`, para criar e consultar pedidos e, no lado do suporte, mudar o estado e responder.
+
+- O browser fala só com a própria origem, em `/api/...`. Em desenvolvimento, o servidor do Vite encaminha para o backend; no Render, uma regra de rewrite faz o mesmo. Por isso o backend não precisa de CORS.
+- O login pede email e password e chama `POST /auth/login`. O token devolvido segue em `Authorization: Bearer`. As contas são criadas no backend, com `backend/scripts/provision-user.js`; o frontend não contém credenciais.
+- Instruções para correr localmente: `frontend/README.md`.
+
 ## CI
 
 Workflow: `.github/workflows/ci.yml`.
@@ -31,6 +40,23 @@ Workflow: `.github/workflows/ci.yml`.
 - Usa Node.js 22 e um serviço PostgreSQL 17.
 - Instala dependências com `npm ci --no-audit --no-fund`, usando o lockfile. Esta instalação não executa uma auditoria de vulnerabilidades.
 - Verifica a sintaxe e executa `npm test`.
+
+## CI do frontend
+
+Workflow: `.github/workflows/frontend-ci.yml`.
+
+- Usa Node.js 22 e corre dentro de `frontend/`: `npm ci`, `npm run lint`, `npm test` (Vitest) e `npm run build`.
+- Os testes cobrem a sessão, o cliente da API e a validação do formulário.
+- Limite: o Semgrep (`security-gates.yml`) analisa apenas `backend/src`. O código do frontend não tem SAST próprio.
+
+## Deploy do frontend
+
+O frontend é um Static Site no Render, separado do serviço da API.
+
+- Root Directory: `frontend`. Build: `npm ci && npm run build`. Publicação: `dist`.
+- Regras de rewrite: `/api/*` para o backend (a API recebe o caminho sem o prefixo `/api`) e `/*` para `/index.html`, para as páginas internas sobreviverem a um refresh.
+- Não há variáveis de ambiente do frontend no Render e nenhuma credencial vai para o JavaScript publicado.
+- Limite: o deploy do frontend é feito pelo Render e não passa por um workflow do repositório. Não há verificação automática do site publicado depois do deploy.
 
 ## Validação de 11 de novembro de 2026
 
